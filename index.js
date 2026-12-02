@@ -29,24 +29,36 @@ const client = new Client({
 
 const PREFIX = "!";
 
-/* CHANNEL IDS */
+/* ==========================================
+   CHANNEL IDS
+========================================== */
 
 const RAID_NOTIFICATION_CHANNEL = "1478302015577919510";
 const VERIFICATION_CHANNEL = "1478475843595538672";
 const RULE_MESSAGE_ID = "1478306983957233754";
 
-/* NEWS SETTINGS */
+/* ==========================================
+   NEWS SETTINGS
+========================================== */
 
 const NEWS_CHANNEL_ID = process.env.NEWS_CHANNEL_ID;
 
 const NEWS_URL = "https://pokemongo.com/en/news";
+
 const NEWS_CHECK_INTERVAL = 10 * 60 * 1000;
 
-const NEWS_STATE_FILE = path.join(__dirname, "news-state.json");
+const NEWS_STATE_FILE = path.join(
+  __dirname,
+  "news-state.json"
+);
+
+const MAX_SAVED_NEWS = 500;
 
 let newsChecking = false;
 
-/* ROLE IDS */
+/* ==========================================
+   ROLE IDS
+========================================== */
 
 const ROLE_UNVERIFIED = "1478536945427546112";
 const ROLE_TRAINER = "1478302012675461188";
@@ -55,21 +67,37 @@ const TEAM_MYSTIC = "1478302012675461184";
 const TEAM_VALOR = "1478302012675461185";
 const TEAM_INSTINCT = "1478302012675461183";
 
-/* GITHUB IMAGE PATH */
+/* ==========================================
+   GITHUB IMAGE PATH
+========================================== */
 
 const GITHUB_RAID_IMAGES =
   "https://raw.githubusercontent.com/ackerjon8/pokemon-raid-bot/main/assets/raids/";
 
-/* READY */
+/* ==========================================
+   BOT READY
+========================================== */
 
 client.once("ready", async () => {
   console.log(`✅ Logged in as ${client.user.tag}`);
 
   console.log("🗞 Starting official Pokémon GO news feed...");
 
+  if (!NEWS_CHANNEL_ID) {
+    console.log(
+      "⚠️ News feed disabled: NEWS_CHANNEL_ID is missing."
+    );
+    return;
+  }
+
   await checkOfficialNews();
 
-  setInterval(checkOfficialNews, NEWS_CHECK_INTERVAL);
+  setInterval(
+    checkOfficialNews,
+    NEWS_CHECK_INTERVAL
+  );
+
+  console.log("✅ News checker scheduled every 10 minutes.");
 });
 
 /* ==========================================
@@ -77,12 +105,18 @@ client.once("ready", async () => {
 ========================================== */
 
 async function getPokemonImage(name) {
-  const formatted = name.toLowerCase().replace(/ /g, "-");
+  const formatted = name
+    .toLowerCase()
+    .replace(/ /g, "-");
 
-  const githubImage = `${GITHUB_RAID_IMAGES}${formatted}.png`;
+  const githubImage =
+    `${GITHUB_RAID_IMAGES}${formatted}.png`;
 
   try {
-    await axios.get(githubImage, { timeout: 10000 });
+    await axios.get(githubImage, {
+      timeout: 10000
+    });
+
     return githubImage;
   } catch {}
 
@@ -93,43 +127,90 @@ async function getPokemonImage(name) {
       .replace("dynamax-", "")
       .replace("gmax-", "");
 
-    const res = await axios.get(
+    const response = await axios.get(
       `https://pokeapi.co/api/v2/pokemon/${apiName}`,
       { timeout: 10000 }
     );
 
-    return res.data.sprites.other["official-artwork"].front_default;
+    return response.data.sprites.other[
+      "official-artwork"
+    ].front_default;
+
   } catch {
     return null;
   }
 }
 
 /* ==========================================
-   OFFICIAL POKEMON GO NEWS FEED
+   NEWS HISTORY
 ========================================== */
 
-/* LOAD PREVIOUSLY POSTED NEWS */
+/*
+  The history stores article URLs already announced.
+
+  This prevents the bot from announcing the same
+  article again after a normal restart.
+*/
 
 function loadNewsState() {
   try {
-    return JSON.parse(
-      fs.readFileSync(NEWS_STATE_FILE, "utf8")
+    const data = fs.readFileSync(
+      NEWS_STATE_FILE,
+      "utf8"
     );
+
+    const state = JSON.parse(data);
+
+    return {
+      seenUrls: Array.isArray(state.seenUrls)
+        ? state.seenUrls
+        : []
+    };
+
   } catch {
-    return {};
+    return {
+      seenUrls: []
+    };
   }
 }
 
-/* SAVE LATEST NEWS */
+/* SAVE NEWS HISTORY */
 
 function saveNewsState(state) {
+  const temporaryFile = `${NEWS_STATE_FILE}.tmp`;
+
   fs.writeFileSync(
-    NEWS_STATE_FILE,
-    JSON.stringify(state, null, 2)
+    temporaryFile,
+    JSON.stringify(state, null, 2),
+    "utf8"
+  );
+
+  fs.renameSync(
+    temporaryFile,
+    NEWS_STATE_FILE
   );
 }
 
-/* DECODE WEBSITE TEXT */
+/* ADD ARTICLE TO HISTORY */
+
+function rememberNewsArticle(state, url) {
+  if (!state.seenUrls.includes(url)) {
+    state.seenUrls.push(url);
+  }
+
+  // Keep history from growing forever.
+  if (state.seenUrls.length > MAX_SAVED_NEWS) {
+    state.seenUrls = state.seenUrls.slice(
+      -MAX_SAVED_NEWS
+    );
+  }
+
+  saveNewsState(state);
+}
+
+/* ==========================================
+   HTML TEXT DECODING
+========================================== */
 
 function decodeHtml(text) {
   return text
@@ -141,15 +222,20 @@ function decodeHtml(text) {
     .replace(/&#x27;/g, "'");
 }
 
-/* FIND OFFICIAL NEWS ARTICLES */
+/* ==========================================
+   FIND OFFICIAL NEWS ARTICLES
+========================================== */
 
 async function getOfficialNews() {
-  const response = await axios.get(NEWS_URL, {
-    headers: {
-      "User-Agent": "Mozilla/5.0"
-    },
-    timeout: 20000
-  });
+  const response = await axios.get(
+    NEWS_URL,
+    {
+      headers: {
+        "User-Agent": "Mozilla/5.0"
+      },
+      timeout: 20000
+    }
+  );
 
   const html = response.data;
 
@@ -177,15 +263,20 @@ async function getOfficialNews() {
   return articles;
 }
 
-/* GET ARTICLE INFORMATION */
+/* ==========================================
+   GET ARTICLE DETAILS
+========================================== */
 
 async function getArticleDetails(url) {
-  const response = await axios.get(url, {
-    headers: {
-      "User-Agent": "Mozilla/5.0"
-    },
-    timeout: 20000
-  });
+  const response = await axios.get(
+    url,
+    {
+      headers: {
+        "User-Agent": "Mozilla/5.0"
+      },
+      timeout: 20000
+    }
+  );
 
   const html = response.data;
 
@@ -195,6 +286,7 @@ async function getArticleDetails(url) {
         `<meta[^>]+property=["']${property}["'][^>]+content=["']([^"']*)["']`,
         "i"
       ),
+
       new RegExp(
         `<meta[^>]+content=["']([^"']*)["'][^>]+property=["']${property}["']`,
         "i"
@@ -226,26 +318,37 @@ async function getArticleDetails(url) {
   return {
     title: decodeHtml(title)
       .replace(/\s*\|\s*Pokémon GO.*$/i, ""),
+
     description,
     image,
     url
   };
 }
 
-/* CHECK FOR NEW OFFICIAL NEWS */
+/* ==========================================
+   CHECK OFFICIAL NEWS
+========================================== */
 
 async function checkOfficialNews() {
-  if (newsChecking || !NEWS_CHANNEL_ID) return;
+  if (newsChecking || !NEWS_CHANNEL_ID) {
+    return;
+  }
 
   newsChecking = true;
 
   try {
     const articles = await getOfficialNews();
-    console.log("📰 News articles detected:", articles.length);
+
+    console.log(
+      "📰 News articles detected:",
+      articles.length
+    );
+
     if (!articles.length) {
       console.log(
         "⚠️ No news articles found. The website may have changed."
       );
+
       return;
     }
 
@@ -253,37 +356,46 @@ async function checkOfficialNews() {
 
     /*
       FIRST START:
-      Save the newest article without posting old news.
+
+      Save all currently visible articles without
+      announcing old news.
     */
 
-    if (!state.latestNewsUrl) {
+    if (!state.seenUrls.length) {
       saveNewsState({
-        latestNewsUrl: articles[0]
+        seenUrls: articles.slice(0, MAX_SAVED_NEWS)
       });
 
       console.log(
-        "✅ Official Pokémon GO news feed initialized."
+        "✅ News history initialized. Existing articles saved."
       );
 
       return;
     }
 
     /*
-      FIND ARTICLES NEWER THAN THE LAST POSTED ARTICLE.
+      FIND ARTICLES NOT ALREADY ANNOUNCED.
     */
 
-    const newArticles = [];
-
-    for (const url of articles) {
-      if (url === state.latestNewsUrl) break;
-
-      newArticles.push(url);
-    }
+    const newArticles = articles.filter(
+      url => !state.seenUrls.includes(url)
+    );
 
     if (!newArticles.length) {
-      console.log("ℹ️ No new Pokémon GO news.");
+      console.log(
+        "ℹ️ No new Pokémon GO news."
+      );
+
       return;
     }
+
+    console.log(
+      `📰 Found ${newArticles.length} new article(s).`
+    );
+
+    /*
+      FIND DISCORD NEWS CHANNEL.
+    */
 
     const channel = await client.channels.fetch(
       NEWS_CHANNEL_ID
@@ -293,16 +405,20 @@ async function checkOfficialNews() {
       console.error(
         "❌ News channel could not be found."
       );
+
       return;
     }
 
     /*
-      POST OLDEST FIRST.
+      THE WEBSITE USUALLY LISTS NEWEST FIRST.
+      REVERSE TO POST OLDEST FIRST.
     */
 
     newArticles.reverse();
 
-    let successfullyPosted = [];
+    /*
+      PROCESS EACH ARTICLE.
+    */
 
     for (const url of newArticles) {
       try {
@@ -310,7 +426,9 @@ async function checkOfficialNews() {
 
         const embed = new EmbedBuilder()
           .setColor("#3478F6")
-          .setTitle(article.title.slice(0, 256))
+          .setTitle(
+            article.title.slice(0, 256)
+          )
           .setURL(article.url)
           .setDescription(
             article.description.slice(0, 4000)
@@ -324,49 +442,57 @@ async function checkOfficialNews() {
           embed.setImage(article.image);
         }
 
+        /*
+          POST TO DISCORD.
+
+          @everyone is intentionally enabled here.
+        */
+
         await channel.send({
           content:
             "@everyone 🗞 **New Pokémon GO News!**",
+
           embeds: [embed],
+
           allowedMentions: {
             parse: ["everyone"]
           }
         });
 
-        successfullyPosted.push(url);
+        /*
+          SAVE IMMEDIATELY AFTER SUCCESSFUL POSTING.
+
+          This helps prevent duplicate announcements
+          if the bot restarts between checks.
+        */
+
+        rememberNewsArticle(state, url);
 
         console.log(
-          `🗞 Posted news: ${article.title}`
+          `✅ Posted news: ${article.title}`
         );
 
       } catch (error) {
         console.error(
-          `❌ Failed to post article ${url}:`,
-          error.message
+          `❌ Failed to process article ${url}:`,
+          error.response?.status || error.message
         );
+
+        /*
+          Stop here so the failed article can be
+          retried during the next scheduled check.
+        */
 
         break;
       }
     }
 
-    /*
-      SAVE ONLY AFTER SUCCESSFUL POSTING.
-    */
-
-    if (successfullyPosted.length > 0) {
-      const latestSuccessful =
-        successfullyPosted[successfullyPosted.length - 1];
-
-      saveNewsState({
-        latestNewsUrl: latestSuccessful
-      });
-    }
-
   } catch (error) {
     console.error(
-      "❌ Official news feed error:",
+      "❌ Official Pokémon GO news error:",
       error.response?.status || error.message
     );
+
   } finally {
     newsChecking = false;
   }
@@ -379,7 +505,9 @@ async function checkOfficialNews() {
 client.on("messageCreate", async (message) => {
   if (message.author.bot) return;
 
-  if (!message.content.startsWith(PREFIX)) return;
+  if (!message.content.startsWith(PREFIX)) {
+    return;
+  }
 
   const args = message.content
     .slice(PREFIX.length)
@@ -387,46 +515,10 @@ client.on("messageCreate", async (message) => {
     .split(/ +/);
 
   const command = args.shift().toLowerCase();
-  
-/* NEWS FEED TEST COMMAND */
 
-if (command === "newstest") {
-
-  // Only server managers can run this command.
-  if (!message.member.permissions.has("ManageGuild")) {
-    return message.reply("You need Manage Server permission to run this test.");
-  }
-
-  const newsChannel = await client.channels.fetch(NEWS_CHANNEL_ID)
-    .catch(() => null);
-
-  if (!newsChannel || !newsChannel.isTextBased()) {
-    return message.reply("❌ I couldn't find the news channel.");
-  }
-
-  const testEmbed = new EmbedBuilder()
-    .setColor("#3478F6")
-    .setTitle("⚡ Pokémon GO News Feed Test")
-    .setURL("https://pokemongo.com/en/news")
-    .setDescription(
-      "This is a test announcement!\n\n" +
-      "If you're seeing this in the news channel, the bot can successfully send news embeds."
-    )
-    .setThumbnail(client.user.displayAvatarURL())
-    .setFooter({
-      text: "POGO Global Raids • News Feed Test"
-    })
-    .setTimestamp();
-
-  await newsChannel.send({
-    content: "🗞 **News feed test — no @everyone notification.**",
-    embeds: [testEmbed]
-  });
-
-  return message.reply("✅ Test announcement sent!");
-}
-
-  /* RAID COMMAND */
+  /* ========================================
+     RAID COMMAND
+  ======================================== */
 
   if (command === "raid") {
     if (!args.length) {
@@ -472,10 +564,14 @@ if (command === "newstest") {
     }
   }
 
-  /* VERIFY COMMAND */
+  /* ========================================
+     VERIFY COMMAND
+  ======================================== */
 
   if (command === "verify") {
-    if (message.channel.id !== VERIFICATION_CHANNEL) {
+    if (
+      message.channel.id !== VERIFICATION_CHANNEL
+    ) {
       return message.reply(
         "Use this command in the verification channel."
       );
@@ -558,22 +654,31 @@ if (command === "newstest") {
    RULES REACTION ROLE
 ========================================== */
 
-client.on("messageReactionAdd", async (reaction, user) => {
-  if (user.bot) return;
+client.on(
+  "messageReactionAdd",
+  async (reaction, user) => {
+    if (user.bot) return;
 
-  if (reaction.message.id !== RULE_MESSAGE_ID) return;
+    if (
+      reaction.message.id !== RULE_MESSAGE_ID
+    ) {
+      return;
+    }
 
-  const member =
-    await reaction.message.guild.members.fetch(user.id);
+    const member =
+      await reaction.message.guild.members.fetch(
+        user.id
+      );
 
-  if (!member.roles.cache.has(ROLE_TRAINER)) {
-    await member.roles.add(ROLE_TRAINER);
+    if (!member.roles.cache.has(ROLE_TRAINER)) {
+      await member.roles.add(ROLE_TRAINER);
+    }
+
+    /* REMOVE REACTION */
+
+    reaction.users.remove(user.id);
   }
-
-  /* REMOVE REACTION */
-
-  reaction.users.remove(user.id);
-});
+);
 
 /* ==========================================
    MEMBER JOIN
@@ -595,7 +700,7 @@ client.on("guildMemberAdd", async (member) => {
     if (
       refreshed.roles.cache.has(ROLE_UNVERIFIED)
     ) {
-      refreshed.kick(
+      await refreshed.kick(
         "Did not verify within 24 hours"
       ).catch(error => {
         console.error(
