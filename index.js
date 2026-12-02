@@ -387,6 +387,44 @@ client.on("messageCreate", async (message) => {
     .split(/ +/);
 
   const command = args.shift().toLowerCase();
+  
+/* NEWS FEED TEST COMMAND */
+
+if (command === "newstest") {
+
+  // Only server managers can run this command.
+  if (!message.member.permissions.has("ManageGuild")) {
+    return message.reply("You need Manage Server permission to run this test.");
+  }
+
+  const newsChannel = await client.channels.fetch(NEWS_CHANNEL_ID)
+    .catch(() => null);
+
+  if (!newsChannel || !newsChannel.isTextBased()) {
+    return message.reply("❌ I couldn't find the news channel.");
+  }
+
+  const testEmbed = new EmbedBuilder()
+    .setColor("#3478F6")
+    .setTitle("⚡ Pokémon GO News Feed Test")
+    .setURL("https://pokemongo.com/en/news")
+    .setDescription(
+      "This is a test announcement!\n\n" +
+      "If you're seeing this in the news channel, the bot can successfully send news embeds."
+    )
+    .setThumbnail(client.user.displayAvatarURL())
+    .setFooter({
+      text: "POGO Global Raids • News Feed Test"
+    })
+    .setTimestamp();
+
+  await newsChannel.send({
+    content: "🗞 **News feed test — no @everyone notification.**",
+    embeds: [testEmbed]
+  });
+
+  return message.reply("✅ Test announcement sent!");
+}
 
   /* RAID COMMAND */
 
