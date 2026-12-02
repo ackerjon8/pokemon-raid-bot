@@ -241,7 +241,7 @@ async function checkOfficialNews() {
 
   try {
     const articles = await getOfficialNews();
-
+    console.log("📰 News articles detected:", articles.length);
     if (!articles.length) {
       console.log(
         "⚠️ No news articles found. The website may have changed."
